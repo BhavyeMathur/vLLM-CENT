@@ -20,6 +20,7 @@ from .elementwise import (
     MulOp,
     SubOp,
 )
+from .embedding import EmbeddingOp
 from .linalg import LinearOp
 from .normalization import RMSNormOp, RMSNormRules, SoftmaxOp, SoftmaxRules
 from .tensor import BroadcastOp, CopyOp, ReshapeOp
@@ -32,6 +33,7 @@ __all__ = [
     "BroadcastOp",
     "CopyOp",
     "DivOp",
+    "EmbeddingOp",
     "ExpOp",
     "LinearOp",
     "MaxOp",

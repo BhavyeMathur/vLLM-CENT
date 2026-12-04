@@ -74,6 +74,15 @@ class ReferenceOpcode(str, Enum):
         TRANSPOSE: Pack the transpose of a selected matrix slice.
         ATTENTION_SCORES: Scale one query score vector and apply its masks.
         ROTARY_EMBEDDING: Rotate head vectors by table angles at given positions.
+        EMBEDDING: Gather weight rows by token ID.
+        CACHE_WRITE: Return a cache with indexed token updates.
+        GQA_QK: Compute scaled token-first grouped query/key products.
+        GQA_SV: Compute token-first probability-weighted cached values.
+        ROW_REDUCTION: Sum or maximize each consecutive row.
+        ROW_BROADCAST: Repeat each scalar into a row.
+        BINARY: Apply paired scalar arithmetic.
+        TENSOR_EXP: Exponentiate a logical scalar vector.
+        TENSOR_RMS_NORM: Normalize rows with optional learned weights.
     """
 
     INITIALIZE_ACCUMULATOR = "REF_INITIALIZE_ACCUMULATOR"
@@ -89,6 +98,15 @@ class ReferenceOpcode(str, Enum):
     TRANSPOSE = "REF_TRANSPOSE"
     ATTENTION_SCORES = "REF_ATTENTION_SCORES"
     ROTARY_EMBEDDING = "REF_ROTARY_EMBEDDING"
+    EMBEDDING = "REF_EMBEDDING"
+    CACHE_WRITE = "REF_CACHE_WRITE"
+    GQA_QK = "REF_GQA_QK"
+    GQA_SV = "REF_GQA_SV"
+    ROW_REDUCTION = "REF_ROW_REDUCTION"
+    ROW_BROADCAST = "REF_ROW_BROADCAST"
+    BINARY = "REF_BINARY"
+    TENSOR_EXP = "REF_TENSOR_EXP"
+    TENSOR_RMS_NORM = "REF_TENSOR_RMS_NORM"
 
 
 class CentInstruction:

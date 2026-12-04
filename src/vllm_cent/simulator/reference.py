@@ -516,7 +516,12 @@ def _prepare_reference(
         _KernelArithmeticError: If arithmetic or storage conversion is rejected.
         TypeError: If the reference command has no implementation.
     """
+    from ..cent.tensor_reference import TensorReferenceInstruction
+    from .tensor_reference import _prepare_tensor_reference
+
     context = _ReferenceContext(state)
+    if isinstance(instruction, TensorReferenceInstruction):
+        return _prepare_tensor_reference(instruction, context)
     location: CentBankRegisterAddress | CentSharedBufferAddress
     try:
         if isinstance(instruction, (InitializeAccumulator, ReadAccumulator)):

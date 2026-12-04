@@ -401,6 +401,16 @@ def validate_reference(
         TypeError: If an unknown reference service has no validation rules.
     """
 
+    # Import after this module is initialized: tensor services inherit our base.
+    from .tensor_reference import (
+        TensorReferenceInstruction,
+        _validate_tensor_reference,
+    )
+
+    if isinstance(instruction, TensorReferenceInstruction):
+        _validate_tensor_reference(instruction, hardware)
+        return
+
     def span(address: CentSharedBufferAddress, count: int) -> None:
         """Check a scalar prefix from a slot against the buffer capacity.
 

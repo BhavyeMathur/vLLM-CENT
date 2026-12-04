@@ -18,6 +18,7 @@ from .data import (
     ViewOp,
 )
 from .domain import DeviceOp
+from .embedding import PIMEmbeddingOp
 from .pim import PIMActivationOp, PIMEwmulOp, PIMGemvOp
 from .pnm import (
     PNMActivationOp,
@@ -44,6 +45,7 @@ __all__ = [
     "DeviceTransferOp",
     "PIMActivationOp",
     "PIMCacheWriteOp",
+    "PIMEmbeddingOp",
     "PIMEwmulOp",
     "PIMGemvOp",
     "PIMQKOp",
