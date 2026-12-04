@@ -25,6 +25,11 @@ Codex tasks. It complements the code; it does not repeat docstrings, nearby
 
 ## Project update for readers outside the repository
 
+[November 4 meeting brief](meetings/2026-11-04-progress.md) separates individual
+contributions, current execution limits, and hardware questions to discuss. Its
+linked TODO inventory is a dated, explicitly requested meeting appendix, not a
+second ongoing issue tracker.
+
 [Compiler and simulator project update](PROJECT_UPDATE.md) provides an executive
 summary, the input API, a worked example through every IR stage, the final
 artifact, and current capabilities and limits. It is a dated snapshot intended
@@ -58,3 +63,19 @@ of these documents.
 - Speculative designs with no current consumer.
 - A permanent diary for each task or agent.
 - Generated test output or large copied excerpts from external sources.
+
+## Executable presentation
+
+[One token through a tiny Llama compiler](../notebooks/tiny_llama_walkthrough.ipynb)
+shows a complete small model, Semantic IR, Device IR, physical placements and
+simulated logits checked against PyTorch. The saved notebook outputs can be read
+without running it; install `.[demo]` in Python 3.14 to rerun all cells.
+
+## Compiler architecture and handoff
+
+[Aloi compiler architecture and handoff guide](architecture/ALOI_COMPILER_ARCHITECTURE.md)
+explains the current stages, a worked lowering example, placement and execution
+contracts, the proposed runtime KV allocation boundary, and remaining work with
+acceptance criteria. The accompanying Word document is intended for Prof Satish
+and future contributors. It describes the working-tree snapshot of 13 November
+2026; current implementation status remains in `PROJECT_STATE.md`.

@@ -1,116 +1,88 @@
 # Project state
 
-Last synchronized: 2026-10-17
+Last synchronized: 2026-11-05
 
 ## Goal
 
-Compile one model decode step for PIM hardware, while keeping model blocks
-identifiable. vLLM will own request scheduling and sampling. GPU prefill followed
-by CENT decode is the intended serving path; that integration is not implemented.
-See [MULTI_LEVEL_COMPILER.md](MULTI_LEVEL_COMPILER.md) for the stages and API examples.
+Compile a model decode step for CENT/PIM hardware. vLLM will eventually own
+request scheduling and sampling; serving integration is not implemented.
 
-## What works
+## Current executable milestone
 
-- One IR (`vllm_cent.ir`) serves every frontend. The compiler separates tensor
-  math, tensor-parallel splitting, selecting supported device operations,
-  assigning storage, and emitting CENT instructions. Each stage checks its
-  input. Manual mappings and the default mapper use the same checks.
-- A PyTorch frontend exports models written with `aloi` layers and ops through
-  `torch.export` and imports them into the IR. Models annotate semantic axes;
-  a per-model parallel plan splits them into one SPMD program with derived
-  all-reduces. `aloi-compile --model <config.json> --run <run.yaml>` prints the
-  IR of each stage for the example Llama 2 / 3.1 70B decoder layer.
-- Addition, elementwise multiplication, copy, and contiguous reshape compile and
-  execute on logical device zero. Shapes are static, and addition/multiplication
-  require equal shapes. Storage reuse preserves requested inputs and intermediate
-  outputs. Padding lanes are initialized to zero. Compiled programs accept new
-  tensor values without recompilation.
-- With `ExecutionContract.REFERENCE`, bias-free Linear (`x @ weights.T`), RMSNorm,
-  ReLU, sigmoid, tanh, SiLU, both GELU formulas, and last-axis softmax execute
-  numerically. Linear processes each input vector through bounded matrix tiles.
-  RMSNorm computes its own mean square and scale. Softmax rejects NaN, positive
-  infinity, and rows whose entries are all negative infinity.
-- Rotary position embedding (`aloi.rope`: NeoX and GPT-J pairing, partial
-  rotary) executes through one reference service, `ReferenceRotaryEmbedding`,
-  which looks up each token's table row and rotates its heads in software.
-  Positions may be int32/int64 tensors; they are bound as exact scalar values.
-- `compile_graph` fuses decomposed `gqa_qk → softmax → gqa_sv` chains into the
-  supported attention when a reshape can change their layout (one decode token,
-  or one KV head) and every tensor is whole, i.e. without tensor parallelism.
-  PyTorch-written decode attention, with or without a rotated query, matches
-  PyTorch.
-- `models.llama.build_feed_forward_graph` composes RMSNorm, gate/up projections,
-  SiLU and multiplication, a down projection, and the residual addition.
-- `graphs.build_attention_graph` computes attention over supplied rank-four
-  Q/K/V tensors. It supports batches, grouped query heads, separate value widths,
-  additive masks, and causal masks with an explicit query-position offset.
-  It returns separate heads. Keys and transposed values are reused per KV head;
-  one row of attention scores and matrix scratch are reused across queries.
-- Reference services explicitly initialize/read selected accumulators and perform
-  packing and nonlinear math. They have distinct instruction types. Physical
-  CENT and AiM serializers reject them instead of pretending they have hardware
-  encodings. All graph inputs and scratch must fit in the Shared Buffer.
-- The functional simulator checks supported data movement and arithmetic, faults
-  on unwritten inputs, and commits each instruction's writes together. Disabling
-  tracing discards completed write records rather than retaining every temporary
-  value. Its Python-float results validate data flow, not hardware precision or
-  timing.
-- Optional native MLIR parsing, verification, and optimization support addition
-  and multiplication through registered `func`/`arith` dialects. Imported
-  functions use the same compilation stages as PyTorch-imported and directly
-  constructed ones.
-- The older typed CENT instructions, structural Llama compiler, and AiM timing
-  serializer remain available. A structurally valid Llama trace is not evidence
-  of an executable numerical model.
+The [tiny Llama notebook](../notebooks/tiny_llama_walkthrough.ipynb) runs a complete
+**two-layer, 1,256-parameter model** from token ID to 16 vocabulary logits and four
+updated cache tensors:
 
-Validation: **616 tests pass**, including independent scalar oracles, native
-MLIR, and the external PyTorch SDPA oracle (the MLIR and SDPA tests skip when
-IREE or the torch interpreter is unavailable). Strict mypy passes. Coverage and
-format checks were not re-run after the IR merge. These checks cover the
-supported reference calculations, not physical hardware or complete model decode.
+```text
+PyTorch → Semantic IR → new Device IR → checked physical placements
+        → CentProgram + bindings → existing functional simulator
+```
 
-## What does not work yet
+- The model includes embeddings, Q/K/V and output projections, grouped-query
+  attention, RoPE, cache updates, RMSNorm, SwiGLU, residuals, final normalization,
+  and the vocabulary projection. Its deterministic random weights are untrained.
+- `vllm_cent.placed.compile_device` accepts new Device IR and an explicit CENT
+  reference profile. A replaceable `Planner` returns a `PlacementPlan`; every
+  plan is verified before emission. No layout optimizer is implemented.
+- PIM values occupy actual simulated DRAM regions. PNM values occupy Shared
+  Buffer. DRAM operands are explicitly staged for reference computation and
+  results written back. GEMV uses existing tiled Global Buffer / bank MAC
+  instructions with explicit accumulator selection and packing services.
+- Embedding, modular QK/SV, cache updates, normalization and scalar operations
+  use named **software reference instructions**. QK/SV do not yet lower to
+  physical PIM MAC sequences. No PyTorch or NumPy calculation supplies the
+  simulator's result; an independent PyTorch implementation checks it afterward.
+- The notebook shows the actual model, runtime inputs, both IRs, selected
+  physical placements, emitted instruction counts, logits, and cache comparisons.
+  It executes from top to bottom with saved outputs.
+- Full-model tests cover contexts 1 and 3, seeds 7 and 19, all cache outputs,
+  nonzero rotary positions, and rebinding new weights/data without recompilation.
+  The notebook's maximum logit error against PyTorch is about `1.7e-7`.
 
-- There is no physical export for the reference services. Register selection,
-  result packing, scalar-program arguments, completion rules, and hardware
-  precision still need verified target definitions. Hynix MRS latch selection
-  is established; its complete command encoding is not. See
-  [execution contracts](research/execution-contracts.md).
-- No persistent weights, KV-cache updates, dynamic shapes, worker integration,
-  or complete model decode are implemented. Current scratch owns DRAM row zero;
-  it must not be mixed with long-lived DRAM data without a shared allocator.
-- Tensor-parallel IR is produced, but execution is single-device: `legalize()`
-  lowers one rank's program, and all-reduce has no device lowering. Distributed
-  execution is not implemented.
-- There are no general semantic broadcasting, reduction, transpose, or strided
-  view operations. Internal reference helpers provide only the specific steps
-  needed by the supported operations. Batched Linear repeats GEMV; it is not
-  an optimized matrix-matrix kernel.
-- Attention does not include Q/K/V projections, RoPE, cache management, head
-  merging, or the output projection. The feed-forward and attention graphs do
-  not yet form a complete transformer block.
-- PyTorch-imported functions reach CENT instructions only when every operation
-  has a device lowering and every tensor is fp32 (RoPE positions excepted).
-  KV-cache update has no device lowering yet. Decomposed attention runs only
-  through the fusion adaptor: other layouts and tensor-parallel heads stay
-  unsupported. RoPE has no physical form: the paper does not say which of its
-  steps run on PIM, PNM, or RISC-V.
-- Native device/target MLIR dialects are not implemented. Device and target
-  passes remain typed Python.
+## Execution contract and limits
 
-## Next work
+- This is single-device, static-shape **functional reference execution** with
+  FP32 inputs and Python-float arithmetic, not hardware-accurate BF16 or timing.
+  Integer IDs occupy reference scalar cells; no mixed-width physical ABI is claimed.
+- The baseline planner gives every tensor separate contiguous storage. Each PIM
+  tensor must fit one DRAM row; row zero in every bank is reserved for GEMV
+  scratch. Every tensor has Shared Buffer storage or staging, so all staging plus
+  workspace must fit. Broader layouts and safe buffer reuse remain future work.
+- Weights remain in DRAM during one invocation, but each execution binds fresh
+  input memory. There is no resident-model session or persistent simulator state
+  across invocations. Updated caches are explicit outputs and can be rebound.
+- The demonstration processes one new token. Its cache contains exactly the
+  occupied history plus that token, without unused capacity requiring a mask.
+  Context >1 tests use synthetic history; they do not demonstrate prompt prefill.
+- Physical CENT/AiM serializers reject reference instructions. Their hardware
+  encodings, precision, scalar ABI, packing and completion rules remain open;
+  see [execution contracts](research/execution-contracts.md).
+- Tensor-parallel sharding and all-reduce exist in IR, but the placed executable
+  path rejects sharded tensors and does not execute distributed communication.
+- Scout's model-specific operations, large pretrained checkpoints, dynamic
+  shapes, sampling, GPU prefill, and vLLM worker integration are not demonstrated.
 
-1. Compose model-specific projections, positional encoding, head merging, and
-   output projection around attention; compare a complete block with an
-   independent numerical implementation.
-2. Introduce persistent weights and a shared DRAM allocator, then define KV-cache
-   updates and repeated decode before connecting vLLM workers.
-3. Resolve physical encoding, precision, reduction, and scalar-runtime questions
-   before exporting reference operations to hardware. Keep the column-address
-   units audit from the
-   [SK hynix research](research/sk-hynix-aim.md) explicit.
-4. Lower KV-cache update, then the decomposed attention steps one by one
-   (replacing the fusion adaptor), so the imported Llama decoder layer
-   compiles end to end; then add native device/target MLIR passes.
-5. Connect the external mapper through `MappingProvider` once a numerically
-   correct baseline can be measured. Cost models and search belong to that team.
+## Other retained paths
+
+- The PyTorch driver exports the larger Llama/Scout example graphs and can lower
+  supported graphs to capability-selected Device IR. That alone does not prove
+  that a complete model is executable on a given physical device.
+- The older `pipeline.compile_graph` path remains available, with its existing
+  Shared Buffer mapping, attention fusion, numerical reference operations, and
+  optional native MLIR arithmetic frontend.
+- The older structural Llama compiler and AiM timing serializer remain available.
+  Structurally valid traces do not prove numerical execution.
+
+## Validation and next work
+
+Current validation: 774 discovered tests, 753 passed and 21 skipped; strict mypy
+passes for all 128 source modules. The presentation notebook executed successfully.
+Skipped optional-toolchain/oracle tests are not evidence of those integrations.
+
+1. Broaden the checked layout representation beyond one-row DRAM tensors and
+   reduce staging/memory usage while keeping layout choices separate from emission.
+2. Lower modular attention to reusable MAC/transfer recipes and establish physical
+   implementations for the remaining reference services.
+3. Add persistent model/cache sessions and repeated decode with valid history.
+4. Validate larger trained models and supported precision before distributed
+   execution, performance claims, and serving integration.

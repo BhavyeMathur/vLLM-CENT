@@ -210,3 +210,29 @@ with an early prototype.
   A mapping-selected accumulator is reused sequentially for the two products;
   initialization and scratch capacity remain explicit and checked. Persistent
   KV allocation and hardware export are separate milestones.
+
+## New Device IR to placed reference execution
+
+- `vllm_cent.placed` consumes the new domain-aware Device IR directly. A
+  `PlanningRequest` contains that graph and its `DeviceSpec`; a replaceable
+  `Planner` produces an immutable `PlacementPlan`. Verification applies equally
+  to the baseline and caller-supplied plans. Cost models and search remain outside
+  this interface's implementation.
+- The first plan represents contiguous, single-row DRAM tensors, Shared Buffer
+  allocations/staging, a sequential schedule, and explicit GEMV channel, tile,
+  bank and register choices. It deliberately rejects unsupported layouts instead
+  of silently converting them to the baseline. Broader distributions and lifetime
+  reuse require future additions to the plan representation.
+- PIM tensors have authoritative DRAM storage above row zero. Reference routines
+  use explicit Shared Buffer staging; emitted reads/writes keep this distinct
+  from the authoritative allocation. GEMV temporarily owns row zero in every
+  bank and uses all banks, matching the existing MAC/readback implementation.
+- The new artifact reuses `CentProgram`, runtime bindings, and the existing
+  functional simulator. Modular attention, cache writes and embedding lookup
+  are explicitly typed reference services, not undocumented hardware commands.
+  Physical serializers continue rejecting them. A software reference capability
+  profile does not establish support on a physical target.
+- The full tiny-model demonstration uses FP32 inputs, exact small integer indices
+  in reference scalar cells, and Python-float math. It has no bit-exact FP32/BF16
+  claim and no physical mixed-width storage ABI. Runtime bindings reload weights
+  and caches per execution; within-invocation placement is not a resident session.
